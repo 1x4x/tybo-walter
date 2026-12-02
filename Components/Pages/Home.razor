@@ -1,0 +1,101 @@
+@page "/"
+@rendermode InteractiveServer
+@inject ListingStore Store
+
+<PageTitle>Tyresö Apartment Watch</PageTitle>
+<header class="topbar"><div class="brand">◈ TYRESÖ <span>APARTMENT WATCH</span></div><a href="https://www.bostadtyreso.se/ledigt/lagenhet" target="_blank" rel="noopener noreferrer">Source ↗</a></header>
+<main>
+    <section class="hero">
+        <div class="eyebrow">HOUSING MONITOR / TYRESÖ</div>
+        <h1>Find your next home<span class="accent">.</span></h1>
+        <p>Browse Tyresö apartments, locally saved photos, and daily listing history.</p>
+        <div class="hero-actions">
+            <button type="button" disabled="@busy" @onclick="SyncAsync">@(busy ? "Synchronizing…" : "↻ Synchronize now")</button>
+            <span class="status">@Store.Status</span>
+        </div>
+    </section>
+    <section class="toolbar" aria-label="Apartment filters">
+        <div class="count"><strong>@filtered.Length</strong> apartments <span class="muted">in selected snapshot</span></div>
+        <label>Archive date
+            <select value="@selectedDate" @onchange="ChangeDate">
+                @if (dates.Length == 0) { <option value="">No snapshots</option> }
+                @foreach (var entry in dates) { <option value="@entry">@entry</option> }
+            </select>
+        </label>
+        <label>Search
+            <input placeholder="Address or listing details…" @bind="search" @bind:event="oninput" />
+        </label>
+    </section>
+    @if (snapshot is null)
+    {
+        <section class="empty"><h2>No apartment archive yet</h2><p>Use “Synchronize now” to fetch listings. The website stores one JSON snapshot for each Stockholm calendar date.</p><p class="muted">If sync fails, check the status above and the application logs. The source website may change its markup.</p></section>
+    }
+    else if (filtered.Length == 0)
+    {
+        <section class="empty">No apartments match the current search.</section>
+    }
+    else
+    {
+        <div class="grid">
+            @foreach (var apartment in filtered)
+            {
+                <article class="apartment">
+                    @if (apartment.Images.Length > 0)
+                    {
+                        <img class="cover" loading="lazy" src="@apartment.Images[0]" alt="Photo of @apartment.Title" />
+                    }
+                    else { <div class="placeholder">No locally saved photo</div> }
+                    <div class="content">
+                        <div class="eyebrow">APARTMENT</div>
+                        <h2>@apartment.Title</h2>
+                        <p class="muted">Last seen @apartment.LastSeen.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</p>
+                        <details>
+                            <summary>Listing details &amp; photos</summary>
+                            <p class="details">@apartment.Details</p>
+                            <div class="thumbs">
+                                @foreach (var photo in apartment.Images.Skip(1))
+                                {
+                                    <a href="@photo" target="_blank" rel="noopener noreferrer"><img src="@photo" alt="Additional apartment photo" loading="lazy" /></a>
+                                }
+                            </div>
+                        </details>
+                        <a class="listing-link" href="@apartment.Url" target="_blank" rel="noopener noreferrer">View original listing ↗</a>
+                    </div>
+                </article>
+            }
+        </div>
+    }
+    <footer>Data source: Tyresö Bostadsförmedling · Photos remain the property of their respective rights holders.</footer>
+</main>
+
+@code {
+    private string selectedDate = "";
+    private string search = "";
+    private bool busy;
+    private Snapshot? snapshot;
+    private string[] dates = [];
+    private Apartment[] filtered => (snapshot?.Apartments ?? [])
+        .Where(x => (x.Title + " " + x.Details).Contains(search, StringComparison.OrdinalIgnoreCase)).ToArray();
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        dates = Store.Dates();
+        selectedDate = dates.FirstOrDefault() ?? "";
+        snapshot = await Store.ReadAsync(selectedDate);
+    }
+
+    private async Task ChangeDate(ChangeEventArgs args)
+    {
+        selectedDate = args.Value?.ToString() ?? "";
+        snapshot = await Store.ReadAsync(selectedDate);
+    }
+
+    private async Task SyncAsync()
+    {
+        busy = true;
+        try { await Store.SyncAsync(); await LoadAsync(); }
+        finally { busy = false; }
+    }
+}
